@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>끄투 멀티 방장 시스템</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', sans-serif; }
+    body { background: #2c2f33; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; color: #fff; }
+    .kkutu-card { background: #23272a; width: 100%; max-width: 450px; height: 620px; border-radius: 16px; border: 4px solid #7289da; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+    .header { background: #7289da; padding: 15px; text-align: center; font-size: 20px; font-weight: bold; }
+
+    /* 로비 뷰 */
+    #lobby-view { padding: 25px; display: flex; flex-direction: column; height: 100%; }
+    .input-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 15px; }
+    label { font-size: 13px; color: #99aab5; font-weight: bold; }
+    input { padding: 12px; font-size: 15px; border-radius: 8px; border: none; background: #2c2f33; color: white; outline: none; }
+    .btn-action { background: #43b581; color: white; border: none; padding: 12px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; }
+    .btn-action:hover { background: #3ca374; }
+    
+    .room-title { font-size: 14px; margin: 15px 0 8px 0; color: #99aab5; font-weight: bold; }
+    #room-container { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .room-item { background: #2e3136; padding: 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .room-join-btn { background: #7289da; color: white; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+
+    /* 게임 뷰 */
+    #game-view { display: none; flex-direction: column; height: 100%; }
+    .timer-bar-bg { width: 100%; height: 8px; background: #4f545c; }
+    #timer-bar-fill { width: 0%; height: 100%; background: #faa61a; transition: width 1s linear; }
+
+    .game-main { flex: 1; display: flex; flex-direction: column; background: #2e3136; position: relative; }
+    .user-list { background: #23272a; padding: 10px; display: flex; gap: 10px; overflow-x: auto; }
+    .user-badge { background: #2c2f33; padding: 8px 12px; border-radius: 6px; border: 2px solid transparent; min-width: 95px; text-align: center; }
+    .user-badge.active-turn { border-color: #faa61a; }
+    .user-name { font-size: 13px; font-weight: bold; }
+    .user-lives { color: #f04747; font-size: 11px; margin-top: 3px; }
+
+    .word-box { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    #word-display { font-size: 44px; font-weight: 900; }
+    #timer-text { font-size: 18px; color: #faa61a; font-weight: bold; margin-top: 10px; display: none; }
+
+    /* 대기방 내 제어 보드 */
+    #host-control-panel { padding: 15px; text-align: center; background: #2c2f33; display: flex; justify-content: center; gap: 10px; }
+
+    .game-input-group { padding: 15px; background: #23272a; display: flex; gap: 8px; }
+    #msg { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); background: #f04747; color: white; padding: 10px 18px; border-radius: 8px; font-weight: bold; display: none; z-index: 99; }
+
+    /* 승리/엔딩 모달 팝업 */
+    .modal { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; display: none; }
+    .modal h2 { font-size: 28px; color: #faa61a; margin-bottom: 20px; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+  </style>
+</head>
+<body>
+
+  <div class="kkutu-card">
+    <div id="lobby-view">
+      <div class="header">끄투 스타일 끝말잇기</div>
+      <div class="input-group" style="margin-top: 20px;">
+        <label>내 닉네임</label>
+        <input type="text" id="user-name-input" placeholder="닉네임" value="플레이어">
+      </div>
+      <div class="input-group">
+        <label>방 이름</label>
+        <input type="text" id="room-name-input" placeholder="방 제목">
+      </div>
+      <button id="create-room-btn" class="btn-action">방 만들기</button>
+      
+      <div class="room-title">현재 대기실 목록</div>
+      <div id="room-container"></div>
+    </div>
+
+    <div id="game-view">
+      <div class="header" id="playing-title">방 제목</div>
+      <div class="timer-bar-bg"><div id="timer-bar-fill"></div></div>
+      
+      <div class="game-main">
+        <div class="user-list" id="user-list-container"></div>
+        
+        <div class="word-box">
+          <div id="word-display">⏳ 대기 중...</div>
+          <div id="timer-text">10s</div>
+        </div>
+        
+        <div id="host-control-panel">
+          <button id="start-game-btn" class="btn-action" style="background: #faa61a; display:none;">게임 시작</button>
+          <button id="leave-room-btn" class="btn-action" style="background: #4f545c;">로비로 가기</button>
+        </div>
+
+        <div id="msg"></div>
+      </div>
+      
+      <div class="game-input-group">
+        <input type="text" id="word-input" placeholder="게임이 시작되면 입력 가능합니다" disabled style="flex:1;">
+        <button id="send-btn" class="btn-action" disabled style="padding:0 20px;">제출</button>
+      </div>
+    </div>
+
+    <div class="modal" id="winner-modal">
+      <h2 id="winner-text">👑 누군가 승리!</h2>
+      <button id="modal-close-btn" class="btn-action" style="background:#7289da; padding: 10px 30px;">메뉴로 돌아가기</button>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+
+    // DOM 캐싱
+    const lobbyView = document.getElementById('lobby-view');
+    const gameView = document.getElementById('game-view');
+    const userNameInput = document.getElementById('user-name-input');
+    const roomNameInput = document.getElementById('room-name-input');
+    const createRoomBtn = document.getElementById('create-room-btn');
+    const roomContainer = document.getElementById('room-container');
+    const playingTitle = document.getElementById('playing-title');
+    const timerBarFill = document.getElementById('timer-bar-fill');
+    const userListContainer = document.getElementById('user-list-container');
+    const wordDisplay = document.getElementById('word-display');
+    const timerText = document.getElementById('timer-text');
+    const wordInput = document.getElementById('word-input');
+    const sendBtn = document.getElementById('send-btn');
+    const msgDiv = document.getElementById('msg');
+    
+    const startGameBtn = document.getElementById('start-game-btn');
+    const leaveRoomBtn = document.getElementById('leave-room-btn');
+    const hostControlPanel = document.getElementById('host-control-panel');
+    const winnerModal = document.getElementById('winner-modal');
+    const winnerText = document.getElementById('winnertext');
+
+    let myId = "";
+    socket.on('connect', () => { myId = socket.id; });
+
+    socket.on('roomListUpdate', (roomList) => {
+      roomContainer.innerHTML = "";
+      const validRooms = roomList.filter(r => !r.isPlaying); // 대기 중인 방만 노출
+      if (validRooms.length === 0) {
+        roomContainer.innerHTML = `<div style="text-align:center; color:#99aab5; padding:20px; font-size:14px;">현재 대기 중인 방이 없습니다.</div>`;
+        return;
+      }
+      validRooms.forEach(room => {
+        const div = document.createElement('div');
+        div.className = 'room-item';
+        div.innerHTML = `
+          <div><strong>${room.name}</strong> <span style="font-size:12px; color:#99aab5;">(${room.count}명 대기 중)</span></div>
+          <button class="room-join-btn" onclick="requestJoin('${room.name}')">입장</button>
+        `;
+        roomContainer.appendChild(div);
+      });
+    });
+
+    createRoomBtn.onclick = () => {
+      const roomName = roomNameInput.value.trim();
+      if(roomName) requestJoin(roomName);
+    };
+
+    function requestJoin(roomName) {
+      const userName = userNameInput.value.trim() || "익명";
+      socket.emit('joinRoom', { roomName, userName });
+      lobbyView.style.display = 'none';
+      gameView.style.display = 'flex';
+      winnerModal.style.display = 'none';
+      playingTitle.innerText = `🏠 방: ${roomName}`;
+    }
+
+    // 타이머 바 제어
+    socket.on('timerUpdate', (timeLeft) => {
+      timerText.innerText = `${timeLeft}s`;
+      const percentage = (timeLeft / 10) * 100;
+      timerBarFill.style.width = `${percentage}%`;
+      timerBarFill.style.background = timeLeft <= 3 ? "#f04747" : "#faa61a";
+    });
+
+    // 게임 상태 갱신 동기화
+    socket.on('gameStatus', (data) => {
+      if (data.currentWord) wordDisplay.innerText = data.currentWord;
+      
+      // 대기방인가? 플레이 중인가?에 따른 UI 세팅
+      if (data.isPlaying) {
+        hostControlPanel.style.display = 'none'; // 플레이 시작 시 시작/퇴장 보드 숨김
+        timerText.style.display = 'block';
+      } else {
+        hostControlPanel.style.display = 'flex';
+        timerText.style.display = 'none';
+        timerBarFill.style.width = '0%';
+        wordDisplay.innerText = "⏳ 대기방 (시작 대기)";
+      }
+
+      renderUsers(data.playersInfo, data.currentPlayerTurn, data.isPlaying);
+    });
+
+    socket.on('wordApproved', (data) => {
+      wordDisplay.innerText = data.word;
+      wordInput.value = "";
+      renderUsers(data.playersInfo, data.currentPlayerTurn, true);
+    });
+
+    // 누군가 승리하여 종료되었을 때 이벤트
+    socket.on('gameFinished', (winnerName) => {
+      document.getElementById('winner-text').innerText = `👑 승리자: ${winnerName}!`;
+      winnerModal.style.display = 'flex'; // 결과 팝업 노출
+    });
+
+    socket.on('systemMessage', (msg) => {
+      msgDiv.innerText = msg;
+      msgDiv.style.display = "block";
+      setTimeout(() => { msgDiv.style.display = "none"; }, 2500);
+    });
+
+    function renderUsers(playersInfo, currentTurnId, isPlaying) {
+      userListContainer.innerHTML = "";
+      
+      // 내가 방장인지 체크
+      const me = playersInfo.find(p => p.id === myId);
+      const amIHost = me ? me.isHost : false;
+
+      if (!isPlaying && amIHost) {
+        startGameBtn.style.display = 'inline-block'; // 방장에게만 시작 버튼 활성화
+      } else {
+        startGameBtn.style.display = 'none';
+      }
+
+      playersInfo.forEach(p => {
+        const isMyTurn = (currentTurnId === p.id && isPlaying);
+        const badge = document.createElement('div');
+        badge.className = `user-badge ${isMyTurn ? 'active-turn' : ''}`;
+        
+        let hearts = "";
+        if (p.lives <= 0) {
+          hearts = "💀 탈락";
+        } else {
+          for(let i=0; i<p.lives; i++) hearts += "❤️";
+        }
+
+        // 방장 마크 표시
+        const hostMark = p.isHost ? "👑 " : "";
+
+        badge.innerHTML = `
+          <div class="user-name" style="color: ${isMyTurn ? '#faa61a' : '#fff'}">${hostMark}${p.name}</div>
+          <div class="user-lives">${hearts}</div>
+        `;
+        userListContainer.appendChild(badge);
+
+        if(p.id === myId) {
+          if (isMyTurn && p.lives > 0 && isPlaying) {
+            wordInput.disabled = false;
+            sendBtn.disabled = false;
+            wordInput.placeholder = "단어를 입력하세요!";
+            wordInput.focus();
+          } else {
+            wordInput.disabled = true;
+            sendBtn.disabled = true;
+            wordInput.placeholder = isPlaying ? "상대방 입력 대기 중" : "방장이 시작하길 기다리는 중...";
+          }
+        }
+      });
+    }
+
+    // 방장 시작 요청전송
+    startGameBtn.onclick = () => { socket.emit('startGame'); };
+
+    // 대기방에서 로비로 수동 퇴장
+    leaveRoomBtn.onclick = () => {
+      socket.emit('leaveRoom');
+      gameView.style.display = 'none';
+      lobbyView.style.display = 'flex';
+    };
+
+    // 결과 팝업창에서 메뉴로 돌아가기 버튼
+    document.getElementById('modal-close-btn').onclick = () => {
+      socket.emit('leaveRoom');
+      winnerModal.style.display = 'none';
+      gameView.style.display = 'none';
+      lobbyView.style.display = 'flex';
+    };
+
+    sendBtn.onclick = () => {
+      if(wordInput.value.trim() !== "") {
+        socket.emit('submitWord', wordInput.value.trim());
+      }
+    };
+    wordInput.addEventListener('keypress', (e) => { if(e.key === 'Enter') sendBtn.click(); });
+  </script>
+</body>
+</html>
